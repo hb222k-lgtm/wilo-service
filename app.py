@@ -1703,6 +1703,11 @@ def band_page():
     return send_from_directory('static', 'band.html')
 
 
+@app.route('/card')
+def card_page():
+    return send_from_directory('static', 'card.html')
+
+
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
 def serve(path):

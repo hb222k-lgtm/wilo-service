@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="카드뉴스">
+<meta name="theme-color" content="#3d5a6c">
+<link rel="manifest" href="/card-manifest.json">
+<link rel="apple-touch-icon" href="/card-icon-180.png">
+<title>말씀 카드뉴스 메이커</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Nanum+Myeongjo:wght@400;700;800&family=Noto+Serif+KR:wght@400;600;700&family=Noto+Sans+KR:wght@400;500;700&family=Gowun+Dodum&display=swap">
+<style>
+/* Layout: settings strip on top, then one row per slide — live preview beside its editor. */
+:root{
+  --bg:#f1f0ee; --panel:#ffffff; --ink:#22211f; --muted:#6d6a65; --line:#dcd9d4;
+  --accent:#3d5a6c; --accent-ink:#ffffff; --field:#faf9f7;
+  --ui:"Noto Sans KR",system-ui,sans-serif; --display:"Gowun Batang","Noto Serif KR",serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#18191b; --panel:#222326; --ink:#ecebe8; --muted:#a29f99; --line:#36383c;
+  --accent:#8fb3c7; --accent-ink:#10181d; --field:#1c1d20; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#18191b; --panel:#222326; --ink:#ecebe8; --muted:#a29f99; --line:#36383c;
+  --accent:#8fb3c7; --accent-ink:#10181d; --field:#1c1d20; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.5;margin:0;
+  -webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:calc(env(safe-area-inset-top,0px) + 20px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 60px)}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대해 버린다 */
+@media (max-width:640px){input[type=text],select,textarea{font-size:16px}}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header h1{font-family:var(--display);font-size:28px;font-weight:700;margin:0;text-wrap:balance}
+header p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.settings{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted);letter-spacing:.02em;min-width:0}
+input[type=text],select,textarea{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%;min-width:0}
+textarea{resize:vertical;min-height:170px;line-height:1.65;font-size:15px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.swatches{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sw{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0;position:relative;overflow:hidden}
+.sw[aria-pressed=true]{border-color:var(--accent)}
+.sw span{position:absolute;inset:50% 0 0 0}
+input[type=color]{width:34px;height:30px;border:1px solid var(--line);border-radius:6px;padding:2px;background:var(--field)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;cursor:pointer;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+button.ghost{border-color:transparent;background:transparent;color:var(--muted);padding:6px 8px}
+button:disabled{opacity:.5;cursor:default}
+.hint{font-size:13px;color:var(--muted)}
+.hint code{background:var(--field);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12.5px}
+.status{font-size:13px;color:var(--accent);min-height:1.2em}
+.slides{display:flex;flex-direction:column;gap:14px}
+.slide{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;grid-template-columns:240px 1fr;gap:16px}
+.slide canvas{width:100%;height:auto;border-radius:4px;display:block;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.ed{display:flex;flex-direction:column;gap:9px;min-width:0}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.num{font-family:var(--display);font-weight:700;font-size:18px;min-width:2.6em;font-variant-numeric:tabular-nums}
+.bar select{width:auto}
+.bar .sp{flex:1}
+.row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row2>*{min-width:0}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:20;overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 20px) max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
+.overlay .in{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px;color:#fff}
+.overlay img{width:100%;border-radius:4px}
+.overlay button{background:#fff;color:#111;border-color:#fff}
+@media (max-width:640px){.slide{grid-template-columns:1fr}.slide canvas{max-width:320px;margin:0 auto}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>말씀 카드뉴스 메이커</h1>
+    <p>슬라이드마다 글을 쓰면 인스타그램용 이미지가 바로 만들어집니다. 아래는 야고보서 4:13–15 예시입니다.</p>
+  </header>
+
+  <section class="settings" aria-label="전체 설정">
+    <label class="f">계정명 (하단 표시)
+      <input type="text" id="handle" placeholder="your_church">
+    </label>
+    <label class="f">글꼴
+      <select id="font">
+        <option value="Gowun Batang">고운바탕</option>
+        <option value="Nanum Myeongjo">나눔명조</option>
+        <option value="Noto Serif KR">본명조 (Noto Serif)</option>
+        <option value="Noto Sans KR">본고딕 (Noto Sans)</option>
+        <option value="Gowun Dodum">고운돋움</option>
+      </select>
+    </label>
+    <label class="f">비율
+      <select id="ratio">
+        <option value="4:5">4:5 피드 (1080×1350)</option>
+        <option value="1:1">1:1 정사각 (1080×1080)</option>
+        <option value="9:16">9:16 스토리·릴스 (1080×1920)</option>
+      </select>
+    </label>
+    <div class="f" style="display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted)">배경 / 글자색
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="actions" style="grid-column:1/-1">
+      <button class="primary" id="saveAll">전체 저장 (ZIP)</button>
+      <button id="addSlide">장 추가</button>
+      <button class="ghost" id="reset">예시로 되돌리기</button>
+      <span class="status" id="status" role="status"></span>
+    </div>
+    <p class="hint" style="grid-column:1/-1;margin:0">
+      줄바꿈은 그대로 반영됩니다 · <code>**글자**</code> 굵게 · 줄 앞에 <code># </code> 크게 · <code>---</code> 구분선 · <code>{계정}</code> 계정명으로 바뀜 · 글이 길면 자동으로 작아집니다
+    </p>
+  </section>
+
+  <div class="slides" id="slides"></div>
+  <button id="addSlide2">장 추가</button>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="in">
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button id="ovShare" hidden>사진에 저장 (공유)</button>
+      <button id="closeOv">닫기</button>
+    </div>
+    <p id="ovMsg" style="margin:0">이미지를 길게 눌러(또는 우클릭) 저장하세요.</p>
+    <div id="ovImgs" style="display:flex;flex-direction:column;gap:14px"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const KEY='cardnews-v1';
+const SIZES={'4:5':[1080,1350],'1:1':[1080,1080],'9:16':[1080,1920]};
+const THEMES=[
+  {name:'안개 회색',bg:'#e6e6e4',fg:'#272624'},
+  {name:'먹색',bg:'#17181a',fg:'#ebe8e2'},
+  {name:'새벽 청회',bg:'#dfe4e8',fg:'#1f2b35'},
+  {name:'올리브',bg:'#e4e5dc',fg:'#2b2e22'},
+  {name:'밤 남색',bg:'#1b2230',fg:'#e7e9ee'}
+];
+const TYPES={cover:'표지',body:'본문',verse:'말씀 구절',photo:'사진 배경',end:'마무리 (계정 강조)'};
+
+const DEFAULT=()=>({
+  handle:'your_church',font:'Gowun Batang',ratio:'4:5',bg:THEMES[0].bg,fg:THEMES[0].fg,
+  slides:[
+    {type:'cover',text:'계획대로 안 되는 인생,\n괜찮을까요?'},
+    {type:'body',text:'우리는 배웁니다.\n목표를 세우고, 일정을 짜고,\n계획대로 해내면\n인생이 안전하다고.'},
+    {type:'body',text:'그런데 현실은 다릅니다.\n\n갑자기 아프고, 일이 틀어지고,\n열심히 세운 계획이\n하루아침에 무너집니다.\n\n“내가 뭘 잘못한 걸까?”'},
+    {type:'body',text:'성경은 계획 세우는 걸\n나쁘다고 하지 않습니다.\n\n다만 우리가 잊고 사는\n사실 하나를 알려 줍니다.'},
+    {type:'verse',text:'“너희 생명이 무엇이냐\n너희는 잠깐 보이다가\n없어지는 안개니라”',ref:'야고보서 4:14'},
+    {type:'body',text:'우리는 내일을 붙잡을 수 없는\n존재입니다.\n\n그런데도 내일이 내 것인 양\n큰소리치는 것을\n야고보는 **허탄한 자랑**이라 부릅니다.'},
+    {type:'body',text:'그래서 성경은\n계획 앞에 이 한 마디를\n붙이라고 말합니다.\n\n# **“주의 뜻이면”**\n\n내일은 내가 쥔 것이 아니라\n내일을 아시는 분께 맡기는 것입니다.'},
+    {type:'photo',text:'앞이 보이지 않을 때 필요한 건\n더 완벽한 지도가 아니라\n\n길을 아는 분과\n함께 걷는 것입니다.',gray:true},
+    {type:'body',text:'오늘 이렇게 기도해 보면 어떨까요?\n\n하나님, 제가 다 통제하려 했던\n내일을 맡깁니다.\n\n오늘 하루를\n성실히 살 힘을 주세요.'},
+    {type:'end',text:'계획이 무너져 지친 분이 있다면\n댓글로 나눠 주세요.\n함께 기도하겠습니다.\n\n---\n\n# **@{계정}**\n팔로우하고\n말씀 이야기를 계속 받아보세요'}
+  ]
+});
+
+let S; const imgCache=new Map(); let uid=0;
+function load(){
+  try{const raw=localStorage.getItem(KEY); if(raw){S=JSON.parse(raw);}}catch(e){}
+  if(!S||!Array.isArray(S.slides)) S=DEFAULT();
+  S.slides.forEach(s=>{s.id=s.id||('s'+(++uid)+Date.now());});
+}
+let saveT;
+function persist(){
+  clearTimeout(saveT);
+  saveT=setTimeout(()=>{
+    try{localStorage.setItem(KEY,JSON.stringify(S));}
+    catch(e){ // likely photos too big for storage: keep text only
+      try{const lite={...S,slides:S.slides.map(s=>({...s,img:undefined}))};localStorage.setItem(KEY,JSON.stringify(lite));}catch(_){}
+    }
+  },400);
+}
+
+/* ---------- text layout ---------- */
+function parseRuns(line){
+  const out=[];const re=/\*\*(.+?)\*\*/g;let last=0,m;
+  while((m=re.exec(line))){if(m.index>last)out.push({t:line.slice(last,m.index),b:false});out.push({t:m[1],b:true});last=re.lastIndex;}
+  if(last<line.length)out.push({t:line.slice(last),b:false});
+  return out;
+}
+function fontStr(bold,size){return `${bold?700:400} ${size}px "${S.font}", "Noto Serif KR", serif`;}
+function layout(ctx,text,base,lh,maxW,forceBold){
+  const rows=[];
+  for(const raw of text.split('\n')){
+    const line=raw.replace(/\s+$/,'');
+    if(line.trim()===''){rows.push({k:'gap',h:base*0.75});continue;}
+    if(line.trim()==='---'){rows.push({k:'rule',h:base*1.5});continue;}
+    let size=base,bold=!!forceBold,body=line;
+    if(/^#\s/.test(line)){size=base*1.32;bold=true;body=line.replace(/^#\s+/,'');}
+    const toks=[];
+    for(const r of parseRuns(body)) for(const p of r.t.split(/(\s+)/)) if(p) toks.push({t:p,b:r.b||bold});
+    let cur=[],w=0;
+    const push=()=>{while(cur.length&&/^\s+$/.test(cur[cur.length-1].t)){w-=cur[cur.length-1].w;cur.pop();}
+      if(cur.length)rows.push({k:'text',toks:cur,w,size,h:size*lh});cur=[];w=0;};
+    for(const t of toks){
+      ctx.font=fontStr(t.b,size);
+      const ws=/^\s+$/.test(t.t);
+      if(ws&&!cur.length)continue;
+      let tw=ctx.measureText(t.t).width;
+      if(w+tw>maxW&&cur.length){push();if(ws)continue;}
+      if(tw>maxW){ // break an over-long word by character
+        for(const ch of t.t){const cw=ctx.measureText(ch).width;if(w+cw>maxW&&cur.length)push();cur.push({t:ch,b:t.b,w:cw});w+=cw;}
+        continue;
+      }
+      cur.push({t:t.t,b:t.b,w:tw});w+=tw;
+    }
+    push();
+  }
+  while(rows.length&&rows[0].k==='gap')rows.shift();
+  while(rows.length&&rows[rows.length-1].k==='gap')rows.pop();
+  return rows;
+}
+function fit(ctx,text,base,lh,maxW,maxH,forceBold,extraH=0){
+  let size=base,rows;
+  for(let i=0;i<30;i++){
+    rows=layout(ctx,text,size,lh,maxW,forceBold);
+    const h=rows.reduce((a,r)=>a+r.h,0)+extraH*(size/base);
+    if(h<=maxH||size<22)break;
+    size*=0.94;
+  }
+  return {rows,size,h:rows.reduce((a,r)=>a+r.h,0)};
+}
+function drawRows(ctx,rows,x,y,align,color,maxW){
+  ctx.textBaseline='middle';
+  for(const r of rows){
+    if(r.k==='text'){
+      let cx=align==='center'?x-r.w/2:x;
+      for(const t of r.toks){ctx.font=fontStr(t.b,r.size);ctx.fillStyle=color;ctx.globalAlpha=r.alpha??1;ctx.fillText(t.t,cx,y+r.h/2);cx+=t.w;}
+      ctx.globalAlpha=1;
+    }else if(r.k==='rule'){
+      ctx.strokeStyle=color;ctx.globalAlpha=.35;ctx.lineWidth=2;
+      const len=Math.min(130,maxW*.2);const sx=align==='center'?x-len/2:x;
+      ctx.beginPath();ctx.moveTo(sx,y+r.h/2);ctx.lineTo(sx+len,y+r.h/2);ctx.stroke();ctx.globalAlpha=1;
+    }
+    y+=r.h;
+  }
+}
+
+/* ---------- background ---------- */
+let noise;
+function noisePattern(ctx){
+  if(!noise){noise=document.createElement('canvas');noise.width=noise.height=200;const n=noise.getContext('2d');const d=n.createImageData(200,200);
+    for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255;}n.putImageData(d,0,0);}
+  return ctx.createPattern(noise,'repeat');
+}
+function hexLum(h){const n=parseInt(h.slice(1),16);return((n>>16)*.299+((n>>8)&255)*.587+(n&255)*.114)/255;}
+function paintBg(ctx,W,H){
+  ctx.fillStyle=S.bg;ctx.fillRect(0,0,W,H);
+  const light=hexLum(S.bg)>.5;
+  const g=ctx.createRadialGradient(W/2,H*.45,W*.1,W/2,H*.5,Math.max(W,H)*.75);
+  g.addColorStop(0,light?'rgba(255,255,255,.35)':'rgba(255,255,255,.05)');
+  g.addColorStop(1,light?'rgba(0,0,0,.06)':'rgba(0,0,0,.35)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.globalAlpha=light?.035:.05;ctx.fillStyle=noisePattern(ctx);ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;
+}
+function paintPhoto(ctx,W,H,s){
+  const img=imgCache.get(s.id);
+  if(img){
+    const r=Math.max(W/img.width,H/img.height),iw=img.width*r,ih=img.height*r;
+    ctx.filter=s.gray?'grayscale(1) contrast(1.05)':'none';
+    ctx.drawImage(img,(W-iw)/2,(H-ih)/2,iw,ih);ctx.filter='none';
+  }else{
+    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#5d6166');g.addColorStop(1,'#1d1f22');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=.06;ctx.fillStyle=noisePattern(ctx);ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;
+  }
+  const g=ctx.createLinearGradient(0,H*.3,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.78)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+}
+
+/* ---------- render one slide ---------- */
+function render(canvas,s,scale){
+  const [W,H]=SIZES[S.ratio];
+  canvas.width=Math.round(W*scale);canvas.height=Math.round(H*scale);
+  const ctx=canvas.getContext('2d');ctx.setTransform(scale,0,0,scale,0,0);
+  const text=(s.text||'').replaceAll('{계정}',S.handle||'');
+  const padX=110,top=H*.12,bottom=H-170,maxW=W-padX*2;
+  const fg=S.fg;
+  if(s.type==='photo'){
+    paintPhoto(ctx,W,H,s);
+    const f=fit(ctx,text,54,1.7,W-180,H*.5);
+    drawRows(ctx,f.rows,90,H-210-f.h,'left','#ffffff',W-180);
+  }else{
+    paintBg(ctx,W,H);
+    if(s.type==='cover'){
+      const f=fit(ctx,text,118,1.38,maxW,bottom-top);
+      drawRows(ctx,f.rows,W/2,top+(bottom-top-f.h)/2,'center',fg,maxW);
+    }else if(s.type==='verse'){
+      const f=fit(ctx,text,68,1.5,maxW,bottom-top,true,120);
+      const k=f.size/68;
+      const rows=[...f.rows];
+      if(s.ref){rows.push({k:'gap',h:46*k});
+        ctx.font=fontStr(false,38*k);const w=ctx.measureText(s.ref).width;
+        rows.push({k:'text',toks:[{t:s.ref,b:false,w}],w,size:38*k,h:38*k*1.4,alpha:.55});}
+      const h=rows.reduce((a,r)=>a+r.h,0);
+      drawRows(ctx,rows,W/2,top+(bottom-top-h)/2,'center',fg,maxW);
+    }else{
+      const f=fit(ctx,text,50,1.8,maxW,bottom-top);
+      drawRows(ctx,f.rows,W/2,top+(bottom-top-f.h)/2,'center',fg,maxW);
+    }
+  }
+  if(s.type!=='end'&&S.handle){
+    ctx.font=`700 30px "${S.font}", serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle=s.type==='photo'?'#ffffff':fg;ctx.globalAlpha=.6;ctx.fillText(S.handle,W/2,H-110);ctx.globalAlpha=1;ctx.textAlign='start';
+  }
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const slidesEl=$('slides');
+function buildSwatches(){
+  const el=$('swatches');el.innerHTML='';
+  THEMES.forEach(t=>{const b=document.createElement('button');b.className='sw';b.type='button';b.title=t.name;b.setAttribute('aria-label',t.name);
+    b.style.background=t.bg;b.innerHTML=`<span style="background:${t.fg}"></span>`;
+    b.setAttribute('aria-pressed',String(S.bg===t.bg&&S.fg===t.fg));
+    b.onclick=()=>{S.bg=t.bg;S.fg=t.fg;$('cbg').value=t.bg;$('cfg').value=t.fg;buildSwatches();changed();};el.appendChild(b);});
+  const bg=document.createElement('input');bg.type='color';bg.id='cbg';bg.value=S.bg;bg.title='배경색';bg.setAttribute('aria-label','배경색');
+  const fg=document.createElement('input');fg.type='color';fg.id='cfg';fg.value=S.fg;fg.title='글자색';fg.setAttribute('aria-label','글자색');
+  bg.oninput=()=>{S.bg=bg.value;changed();};fg.oninput=()=>{S.fg=fg.value;changed();};
+  el.append(bg,fg);
+}
+function slideRow(s,i){
+  const row=document.createElement('article');row.className='slide';row.dataset.id=s.id;
+  const cv=document.createElement('canvas');cv.setAttribute('aria-label',`${i+1}장 미리보기`);
+  const ed=document.createElement('div');ed.className='ed';
+  const opts=Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${k===s.type?'selected':''}>${v}</option>`).join('');
+  ed.innerHTML=`
+    <div class="bar">
+      <span class="num">${i+1}장</span>
+      <select id="type-${s.id}" aria-label="슬라이드 종류">${opts}</select>
+      <span class="sp"></span>
+      <button class="ghost" data-act="up" aria-label="위로" ${i===0?'disabled':''}>↑</button>
+      <button class="ghost" data-act="down" aria-label="아래로" ${i===S.slides.length-1?'disabled':''}>↓</button>
+      <button class="ghost" data-act="dup">복제</button>
+      <button class="ghost" data-act="del">삭제</button>
+    </div>
+    <textarea id="text-${s.id}" aria-label="${i+1}장 글"></textarea>
+    <div class="row2" data-show="verse"><label class="f" style="flex:1">출처 (예: 야고보서 4:14)<input type="text" id="ref-${s.id}"></label></div>
+    <div class="row2" data-show="photo">
+      <label class="f" style="flex:1">배경 사진<input type="file" id="img-${s.id}" accept="image/*"></label>
+      <label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="gray-${s.id}"> 흑백</label>
+      <button class="ghost" data-act="clearimg">사진 빼기</button>
+    </div>
+    <div class="row2"><button data-act="save">이 장 저장</button></div>`;
+  row.append(cv,ed);
+  const ta=ed.querySelector('textarea');ta.value=s.text||'';
+  const ref=ed.querySelector(`#ref-${CSS.escape(s.id)}`);ref.value=s.ref||'';
+  const gray=ed.querySelector(`#gray-${CSS.escape(s.id)}`);gray.checked=!!s.gray;
+  const sync=()=>{ed.querySelectorAll('[data-show]').forEach(d=>d.hidden=d.dataset.show!==s.type);};sync();
+  ed.querySelector('select').onchange=e=>{s.type=e.target.value;sync();changed(s);};
+  ta.oninput=()=>{s.text=ta.value;changed(s);};
+  ref.oninput=()=>{s.ref=ref.value;changed(s);};
+  gray.onchange=()=>{s.gray=gray.checked;changed(s);};
+  ed.querySelector('input[type=file]').onchange=e=>{const f=e.target.files[0];if(f)loadPhoto(s,f);};
+  ed.onclick=e=>{const a=e.target.closest('[data-act]')?.dataset.act;if(!a)return;
+    const idx=S.slides.indexOf(s);
+    if(a==='up'&&idx>0){[S.slides[idx-1],S.slides[idx]]=[S.slides[idx],S.slides[idx-1]];rebuild();}
+    if(a==='down'&&idx<S.slides.length-1){[S.slides[idx+1],S.slides[idx]]=[S.slides[idx],S.slides[idx+1]];rebuild();}
+    if(a==='dup'){const c={...s,id:'s'+(++uid)+Date.now()};if(imgCache.has(s.id))imgCache.set(c.id,imgCache.get(s.id));S.slides.splice(idx+1,0,c);rebuild();}
+    if(a==='del'){if(S.slides.length>1){S.slides.splice(idx,1);rebuild();}}
+    if(a==='clearimg'){delete s.img;imgCache.delete(s.id);changed(s);}
+    if(a==='save')saveOne(s,idx);
+  };
+  return row;
+}
+function loadPhoto(s,file){
+  const r=new FileReader();
+  r.onload=()=>{const im=new Image();im.onload=()=>{
+    const m=2000,k=Math.min(1,m/Math.max(im.width,im.height));
+    const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    s.img=c.toDataURL('image/jpeg',.86);
+    const im2=new Image();im2.onload=()=>{imgCache.set(s.id,im2);changed(s);};im2.src=s.img;
+  };im.src=r.result;};
+  r.readAsDataURL(file);
+}
+function rebuild(){
+  slidesEl.innerHTML='';S.slides.forEach((s,i)=>slidesEl.appendChild(slideRow(s,i)));
+  renderAll();persist();
+}
+function renderOne(s){const row=slidesEl.querySelector(`[data-id="${CSS.escape(s.id)}"]`);if(row)render(row.querySelector('canvas'),s,.5);}
+function renderAll(){S.slides.forEach(renderOne);}
+let rT;
+function changed(s){clearTimeout(rT);rT=setTimeout(()=>{s?renderOne(s):renderAll();},60);persist();}
+
+/* ---------- export ---------- */
+let downloads=null;
+function status(t){$('status').textContent=t;}
+function fullBlob(s){return new Promise(res=>{const c=document.createElement('canvas');render(c,s,1);c.toBlob(b=>res(b),'image/png');});}
+function fname(i){return `${(S.handle||'card').replace(/[^\w가-힣.-]/g,'')}_${String(i+1).padStart(2,'0')}.png`;}
+function showOverlay(blobs,msg){
+  const box=$('ovImgs');box.innerHTML='';
+  blobs.forEach(b=>{const im=document.createElement('img');im.src=URL.createObjectURL(b);im.alt='카드 이미지';box.appendChild(im);});
+  $('ovMsg').textContent=msg||'이미지를 길게 눌러(또는 우클릭) 저장하세요.';
+  // 만드는 데 시간이 걸려 공유 창이 막혔을 때: 한 번 더 눌러 바로 공유
+  const sh=$('ovShare');sh.hidden=!(IS_MOBILE&&navigator.canShare);
+  sh.onclick=()=>{const files=blobs.map((b,k)=>new File([b],fname(k),{type:'image/png'}));
+    if(navigator.canShare({files}))navigator.share({files}).catch(()=>{});};
+  $('overlay').hidden=false;
+}
+function anchorSave(filename,data){
+  const url=URL.createObjectURL(data);const a=document.createElement('a');a.href=url;a.download=filename;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+const IS_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent);
+async function offer(filename,data,fallbackBlobs){
+  if(!downloads&&!IS_IOS){anchorSave(filename,data);status('저장했습니다');return;}
+  if(downloads){
+    try{await downloads.save({filename,data});status('저장했습니다');return;}
+    catch(e){if(e&&e.code==='declined'){status('저장을 취소했습니다');return;}
+      if(e&&e.code==='rate_limited'){status('잠시 후 다시 눌러 주세요');return;}}
+  }
+  showOverlay(fallbackBlobs,'이 화면에서는 바로 저장할 수 없어 이미지를 띄웠습니다. 길게 눌러(또는 우클릭) 저장하세요.');
+}
+/* 핸드폰: 공유 시트로 넘기면 '이미지 저장'으로 사진 앱에 바로 들어간다 */
+const IS_MOBILE=IS_IOS||/Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+async function shareImages(blobs,startIdx=0){
+  if(!IS_MOBILE||!navigator.canShare)return false;
+  const files=blobs.map((b,k)=>new File([b],fname(startIdx+k),{type:'image/png'}));
+  if(!navigator.canShare({files}))return false;
+  try{await navigator.share({files});status('공유 화면에서 「이미지 저장」을 누르세요');}
+  catch(e){if(e&&e.name==='AbortError'){status('');return true;}return false;}
+  return true;
+}
+async function saveOne(s,i){status('만드는 중…');await fontsReady();const b=await fullBlob(s);status('');
+  if(await shareImages([b],i))return;offer(fname(i),b,[b]);}
+async function saveAll(){
+  status('만드는 중…');await fontsReady();
+  const blobs=[];for(const s of S.slides)blobs.push(await fullBlob(s));
+  status('');
+  if(await shareImages(blobs))return;
+  if(window.JSZip&&(downloads||!IS_IOS)){
+    const z=new JSZip();blobs.forEach((b,i)=>z.file(fname(i),b));
+    const zip=await z.generateAsync({type:'blob'});status('');
+    offer(`${(S.handle||'card')}_카드뉴스.zip`,zip,blobs);
+  }else{status('');showOverlay(blobs);}
+}
+async function fontsReady(){
+  try{await Promise.all([document.fonts.load(`400 40px "${S.font}"`,'가A'),document.fonts.load(`700 40px "${S.font}"`,'가A')]);}catch(e){}
+}
+
+/* ---------- init ---------- */
+function bindGlobal(){
+  $('handle').value=S.handle;$('font').value=S.font;$('ratio').value=S.ratio;
+  $('handle').oninput=e=>{S.handle=e.target.value.trim();changed();};
+  $('font').onchange=async e=>{S.font=e.target.value;await fontsReady();changed();};
+  $('ratio').onchange=e=>{S.ratio=e.target.value;changed();};
+  $('saveAll').onclick=saveAll;
+  if(IS_MOBILE)$('saveAll').textContent='전체 저장 (사진)';
+  const add=()=>{S.slides.push({id:'s'+(++uid)+Date.now(),type:'body',text:''});rebuild();slidesEl.lastElementChild.querySelector('textarea').focus();};
+  $('addSlide').onclick=add;$('addSlide2').onclick=add;
+  let armed=false;
+  $('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='한 번 더 누르면 지금 내용이 지워집니다';setTimeout(()=>{armed=false;e.target.textContent='예시로 되돌리기';},3500);return;}
+    armed=false;e.target.textContent='예시로 되돌리기';S=DEFAULT();S.slides.forEach(s=>s.id='s'+(++uid)+Date.now());imgCache.clear();bindGlobal();buildSwatches();rebuild();};
+  $('closeOv').onclick=()=>{$('overlay').hidden=true;};
+}
+(async function(){
+  load();bindGlobal();buildSwatches();
+  // restore stored photos
+  await Promise.all(S.slides.filter(s=>s.img).map(s=>new Promise(r=>{const im=new Image();im.onload=()=>{imgCache.set(s.id,im);r();};im.onerror=r;im.src=s.img;})));
+  rebuild();
+  await fontsReady();renderAll();
+  document.fonts.ready.then(renderAll);
+  try{downloads=window.claude?.use?await window.claude.use('downloads'):null;}catch(e){downloads=null;}
+})();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
+</script>
+
+</body>
+</html>

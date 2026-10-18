@@ -1,0 +1,14 @@
+{
+  "name": "말씀 카드뉴스 메이커",
+  "short_name": "카드뉴스",
+  "start_url": "/card",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f0ee",
+  "theme_color": "#3d5a6c",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "/card-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/card-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,4 +1,4 @@
-const CACHE = 'wilo-v7';
+const CACHE = 'wilo-v8';
 const SHELL = ['/', '/manifest.json'];
 
 self.addEventListener('install', e => {

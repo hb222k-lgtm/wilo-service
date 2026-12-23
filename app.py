@@ -1,8 +1,8 @@
 from flask import Flask, request, jsonify, send_from_directory, send_file
 from flask_cors import CORS
 from PIL import Image, ImageOps
-import sqlite3, os, uuid, io, json
-from datetime import datetime
+import sqlite3, os, uuid, io, json, secrets
+from datetime import datetime, timedelta, timezone
 from werkzeug.utils import secure_filename
 
 try:
@@ -642,6 +642,98 @@ def complete_schedule(scid):
     conn.commit()
     conn.close()
     return jsonify({'ok': True, 'visit': visit})
+
+
+# ── 캘린더 구독 (아이폰 캘린더에서 일정 보기) ─────────────────────────────────
+# 주소에 들어가는 긴 열쇠(token)를 아는 사람만 일정을 읽을 수 있다. 읽기 전용.
+
+KST = timezone(timedelta(hours=9))
+
+
+def calendar_token(conn):
+    # 두 워커가 동시에 만들어도 하나만 남도록 INSERT OR IGNORE 후 다시 읽는다
+    conn.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('calendar_token',?)",
+                 (secrets.token_urlsafe(24),))
+    conn.commit()
+    return conn.execute("SELECT value FROM settings WHERE key='calendar_token'").fetchone()['value']
+
+
+def ics_escape(text):
+    text = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
+    return text.replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,').replace('\n', '\\n')
+
+
+def ics_fold(line):
+    # 한 줄은 75바이트까지 — 한글이 중간에 잘리지 않게 글자 단위로 나눈다
+    out, cur, size = [], '', 0
+    for ch in line:
+        n = len(ch.encode('utf-8'))
+        if size + n > 75:
+            out.append(cur)
+            cur, size = ' ', 1
+        cur += ch
+        size += n
+    out.append(cur)
+    return '\r\n'.join(out)
+
+
+def schedule_event(row, stamp):
+    """일정 한 건 → VEVENT 줄 목록. 날짜 미정이거나 날짜가 잘못된 일정은 None"""
+    try:
+        day = datetime.strptime(row['scheduled_date'] or '', '%Y-%m-%d')
+    except ValueError:
+        return None
+    title = row['title']
+    if row['site_name'] and row['site_name'] not in title:
+        title = f"{row['site_name']} · {title}"
+    if row['status'] == 'completed':
+        title = f'✓ {title}'
+    lines = ['BEGIN:VEVENT', f"UID:{row['id']}@wilo-service", f'DTSTAMP:{stamp}']
+    try:
+        t = datetime.strptime((row['scheduled_time'] or '')[:5], '%H:%M')
+        start = day.replace(hour=t.hour, minute=t.minute, tzinfo=KST).astimezone(timezone.utc)
+        lines += [f'DTSTART:{start:%Y%m%dT%H%M%SZ}', f'DTEND:{start + timedelta(hours=1):%Y%m%dT%H%M%SZ}']
+    except ValueError:  # 시간을 안 적은 일정은 하루 종일
+        lines += [f'DTSTART;VALUE=DATE:{day:%Y%m%d}', f'DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}']
+    lines.append('SUMMARY:' + ics_escape(title))
+    if row['site_address']:
+        lines.append('LOCATION:' + ics_escape(row['site_address']))
+    if row['memo']:
+        lines.append('DESCRIPTION:' + ics_escape(row['memo']))
+    lines.append('END:VEVENT')
+    return lines
+
+
+@app.route('/api/calendar/link', methods=['GET'])
+def calendar_link():
+    conn = get_db()
+    token = calendar_token(conn)
+    conn.close()
+    return jsonify({'path': f'/calendar/{token}.ics'})
+
+
+@app.route('/calendar/<token>.ics', methods=['GET'])
+def calendar_feed(token):
+    conn = get_db()
+    if not secrets.compare_digest(token.encode(), calendar_token(conn).encode()):
+        conn.close()
+        return 'Not found', 404
+    rows = conn.execute('''
+        SELECT sc.*, s.name site_name, s.address site_address FROM schedules sc
+        LEFT JOIN sites s ON sc.site_id=s.id
+        ORDER BY sc.scheduled_date, sc.scheduled_time
+    ''').fetchall()
+    conn.close()
+    stamp = f'{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}'
+    lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//wilo-service//schedules//KO', 'CALSCALE:GREGORIAN',
+             'METHOD:PUBLISH', 'X-WR-CALNAME:윌로 일정', 'X-WR-TIMEZONE:Asia/Seoul',
+             'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M']
+    for r in rows:
+        lines += schedule_event(r, stamp) or []
+    lines.append('END:VCALENDAR')
+    body = '\r\n'.join(ics_fold(l) for l in lines) + '\r\n'
+    return app.response_class(body, content_type='text/calendar; charset=utf-8',
+                              headers={'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex'})
 
 
 # ── Memos ─────────────────────────────────────────────────────────────────────

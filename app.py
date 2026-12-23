@@ -2,7 +2,7 @@ from flask import Flask, request, jsonify, send_from_directory, send_file, sessi
 from flask.sessions import SecureCookieSessionInterface
 from flask_cors import CORS
 from PIL import Image, ImageOps
-import sqlite3, os, uuid, io, json, secrets, hashlib, time
+import sqlite3, os, re, uuid, io, json, secrets, hashlib, time
 from datetime import datetime, timedelta, timezone
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -83,7 +83,7 @@ def init_db():
             id TEXT PRIMARY KEY,
             site_id TEXT,
             title TEXT NOT NULL,
-            scheduled_date TEXT NOT NULL,
+            scheduled_date TEXT,  -- 비어 있으면 날짜 미정
             scheduled_time TEXT,
             memo TEXT,
             status TEXT DEFAULT 'pending',
@@ -216,6 +216,47 @@ def migrate_db():
         conn.execute("ALTER TABLE visits ADD COLUMN schedule_id TEXT")
     conn.commit()
     conn.close()
+    allow_undated_schedules()
+
+
+def allow_undated_schedules():
+    """예전 DB는 schedules.scheduled_date가 NOT NULL이라 '날짜 미정' 저장이 실패한다.
+    SQLite는 제약만 뺄 수 없어서 표를 새로 만들어 옮긴다. (옮기기 전에 DB를 통째로 백업)"""
+    def date_required(conn):
+        return any(c['name'] == 'scheduled_date' and c['notnull']
+                   for c in conn.execute('PRAGMA table_info(schedules)'))
+
+    conn = sqlite3.connect(DB_PATH, timeout=60, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not date_required(conn):
+            return
+        # 외래키를 끄지 않으면 옛 표를 지울 때 일정 사진 기록까지 함께 지워진다
+        conn.execute('PRAGMA foreign_keys = OFF')
+        conn.execute('BEGIN IMMEDIATE')
+        if not date_required(conn):  # 다른 워커가 먼저 끝냄
+            conn.execute('ROLLBACK')
+            return
+        # 쓰기 잠금을 잡은 상태에서 백업 — 읽기 연결로 복사
+        src, dst = sqlite3.connect(DB_PATH), sqlite3.connect(DB_PATH + '.before-undated')
+        src.backup(dst)
+        src.close()
+        dst.close()
+        old_sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='schedules'").fetchone()['sql']
+        new_sql = re.sub(r'(scheduled_date\s+TEXT)\s+NOT\s+NULL', r'\1', old_sql, count=1, flags=re.I)
+        new_sql = re.sub(r'^CREATE TABLE\s+"?schedules"?', 'CREATE TABLE schedules_new', new_sql, count=1, flags=re.I)
+        conn.execute(new_sql)
+        cols = ','.join(f'"{c["name"]}"' for c in conn.execute('PRAGMA table_info(schedules)'))
+        conn.execute(f'INSERT INTO schedules_new ({cols}) SELECT {cols} FROM schedules')
+        conn.execute('DROP TABLE schedules')
+        conn.execute('ALTER TABLE schedules_new RENAME TO schedules')
+        conn.execute('COMMIT')
+    except Exception:
+        if conn.in_transaction:
+            conn.execute('ROLLBACK')
+        app.logger.exception('일정 표 변경 실패 — 예전 상태 그대로 계속합니다')
+    finally:
+        conn.close()
 
 migrate_db()
 
@@ -725,7 +766,7 @@ def update_schedule(scid):
     conn = get_db()
     conn.execute(
         'UPDATE schedules SET site_id=?,title=?,scheduled_date=?,scheduled_time=?,memo=?,status=? WHERE id=?',
-        (d.get('site_id'), d['title'], d['scheduled_date'], d.get('scheduled_time'), d.get('memo'), d.get('status', 'pending'), scid)
+        (d.get('site_id'), d['title'], d.get('scheduled_date') or None, d.get('scheduled_time'), d.get('memo'), d.get('status', 'pending'), scid)
     )
     conn.commit()
     row = conn.execute('SELECT sc.*, s.name site_name FROM schedules sc LEFT JOIN sites s ON sc.site_id=s.id WHERE sc.id=?', (scid,)).fetchone()
@@ -772,7 +813,7 @@ def complete_schedule(scid):
             work += '\n' + sched['memo']
         conn.execute(
             'INSERT INTO visits (id,site_id,visit_date,work_content,status,schedule_id) VALUES (?,?,?,?,?,?)',
-            (vid, sched['site_id'], sched['scheduled_date'], work, 'completed', scid)
+            (vid, sched['site_id'], sched['scheduled_date'] or f'{datetime.now(KST):%Y-%m-%d}', work, 'completed', scid)
         )
 
         # 일정 사진 → 방문기록으로 이동 (파일도 site 폴더로 이동)

@@ -1735,9 +1735,11 @@ const App = {
         }
       }
       if(this.currentPage==='schedule') {
-        this.calSelected = date;
-        this.calYear = parseInt(date.slice(0,4));
-        this.calMonth = parseInt(date.slice(5,7))-1;
+        if(data.scheduled_date) {  // 날짜 미정이면 보던 달에 그대로
+          this.calSelected = date;
+          this.calYear = parseInt(date.slice(0,4));
+          this.calMonth = parseInt(date.slice(5,7))-1;
+        }
         this.renderSchedule();
       } else this.renderHome();
     } catch(e) { this.toast('저장 실패: ' + (e.message||'오류'), 'warn'); }

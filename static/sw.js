@@ -1,4 +1,4 @@
-const CACHE = 'wilo-v6';
+const CACHE = 'wilo-v7';
 const SHELL = ['/', '/manifest.json'];
 
 self.addEventListener('install', e => {
@@ -21,7 +21,7 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith('/api/')) {
     e.respondWith(
       fetch(e.request).then(res => {
-        if (e.request.method === 'GET') {
+        if (res.ok) {  // 로그인 안 됨(401) 같은 응답은 저장하지 않는다
           const clone = res.clone();
           caches.open(CACHE).then(c => c.put(e.request, clone));
         }

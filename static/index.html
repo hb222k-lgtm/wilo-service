@@ -86,6 +86,15 @@ html,body{height:100%;background:var(--bg);font-family:-apple-system,sans-serif;
 .modal-close{border:none;background:none;font-size:24px;color:var(--sub);cursor:pointer;padding:4px}
 .modal-body{padding:16px}
 
+/* 비밀번호 잠금 */
+#lock{display:none;position:fixed;inset:0;z-index:1000;background:var(--bg);overflow-y:auto;padding:18vh 24px 24px}
+#lock.open{display:block}
+#lock form{max-width:360px;margin:0 auto}
+#lock h1{font-size:24px;margin-bottom:8px}
+#lock-text{font-size:15px;line-height:1.6;color:var(--sub);margin-bottom:20px}
+#lock input{font-size:16px}
+#lock-error{font-size:14px;color:var(--danger);min-height:20px;margin-bottom:8px}
+
 /* Forms */
 .form-group{margin-bottom:14px}
 .form-group label{display:block;font-size:13px;font-weight:600;color:var(--sub);margin-bottom:5px}
@@ -599,6 +608,35 @@ details.client summary::-webkit-details-marker{display:none}
   </div>
 </div>
 
+<!-- 비밀번호 잠금 -->
+<div id="lock">
+  <form onsubmit="event.preventDefault(); Lock.submit()">
+    <h1>윌로 서비스</h1>
+    <p id="lock-text"></p>
+    <input type="text" name="username" value="윌로 서비스" autocomplete="username" style="display:none">
+    <div class="form-group"><label for="lock-pw">비밀번호</label><input type="password" id="lock-pw" required></div>
+    <div class="form-group" id="lock-again-row"><label for="lock-again">한 번 더 입력</label><input type="password" id="lock-again" autocomplete="new-password"></div>
+    <p id="lock-error" role="alert"></p>
+    <button class="btn btn-primary" id="lock-btn"></button>
+  </form>
+</div>
+
+<!-- Change password -->
+<div class="modal-bg" id="modal-password">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>비밀번호 변경</h2>
+      <button class="modal-close" onclick="App.closeModal('modal-password')">×</button>
+    </div>
+    <form class="modal-body" onsubmit="event.preventDefault(); Lock.change()">
+      <div class="form-group"><label for="pw-current">지금 비밀번호</label><input type="password" id="pw-current" autocomplete="current-password" required></div>
+      <div class="form-group"><label for="pw-new">새 비밀번호 (8자 이상)</label><input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></div>
+      <div class="form-group"><label for="pw-again">새 비밀번호 한 번 더</label><input type="password" id="pw-again" autocomplete="new-password" required></div>
+      <button class="btn btn-primary">변경</button>
+    </form>
+  </div>
+</div>
+
 <!-- Calendar subscription -->
 <div class="modal-bg" id="modal-calendar">
   <div class="modal">
@@ -677,6 +715,77 @@ const Queue = {
     }
     return ok;
   }
+};
+
+// ── 비밀번호 잠금 ───────────────────────────────────────────────────────────
+const Lock = {
+  setup: false,
+  show(setup) {
+    const el = document.getElementById('lock');
+    if(el.classList.contains('open') && this.setup === setup) return;
+    this.setup = setup;
+    document.getElementById('lock-text').textContent = setup
+      ? '이 앱을 열 때 쓸 비밀번호를 만드세요. 8자 이상이어야 합니다.' : '비밀번호를 입력하면 이 기기에서는 계속 열려 있습니다.';
+    document.getElementById('lock-again-row').style.display = setup ? '' : 'none';
+    document.getElementById('lock-pw').autocomplete = setup ? 'new-password' : 'current-password';
+    document.getElementById('lock-btn').textContent = setup ? '비밀번호 만들기' : '열기';
+    document.getElementById('lock-error').textContent = '';
+    el.classList.add('open');
+  },
+  async post(path, body) {
+    let r;
+    try {
+      r = await fetch('/api/auth/' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    } catch(e) { throw new Error('인터넷 연결을 확인하세요'); }
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw Object.assign(new Error(j.error || `서버 오류 (${r.status})`), {setup: j.setup});
+  },
+  async submit() {
+    const pw = document.getElementById('lock-pw'), again = document.getElementById('lock-again');
+    const err = document.getElementById('lock-error');
+    err.textContent = '';
+    if(this.setup && pw.value !== again.value) { err.textContent = '두 비밀번호가 다릅니다'; return; }
+    try {
+      await this.post(this.setup ? 'setup' : 'login', {password: pw.value});
+    } catch(e) {
+      if(e.setup === false) this.show(false);
+      err.textContent = e.message;
+      return;
+    }
+    pw.value = again.value = '';
+    document.getElementById('lock').classList.remove('open');
+    // 작성 중이던 내용이 있으면 화면을 다시 그리지 않는다
+    if(App.currentPage !== 'doc-edit' && !document.querySelector('.modal-bg.open'))
+      App.navigate(App.currentPage, App.currentSite && App.currentSite.id);
+    if(Queue.count()) App.syncQueue();
+  },
+  async change() {
+    const [cur, pw, again] = ['pw-current','pw-new','pw-again'].map(id => document.getElementById(id));
+    if(pw.value !== again.value) { App.toast('새 비밀번호 두 개가 다릅니다', 'warn'); return; }
+    try {
+      await this.post('change', {current: cur.value, password: pw.value});
+      cur.value = pw.value = again.value = '';
+      App.closeModal('modal-password');
+      App.toast('비밀번호를 바꿨습니다. 다른 기기는 다시 로그인해야 합니다');
+    } catch(e) { App.toast(e.message, 'warn'); }
+  },
+  async logout() {
+    if(Queue.count()) { App.toast('아직 서버에 저장되지 않은 내용이 있어 로그아웃할 수 없습니다', 'warn'); return; }
+    try { await this.post('logout', {}); } catch(e) { App.toast(e.message, 'warn'); return; }
+    // 이 기기에 남은 오프라인용 자료도 지운다
+    Object.keys(localStorage).filter(k => k.startsWith('cache:')).forEach(k => localStorage.removeItem(k));
+    if(window.caches) for(const k of await caches.keys()) await caches.delete(k);
+    location.href = '/';
+  }
+};
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  if(r.status === 401) {
+    const j = await r.clone().json().catch(() => ({}));
+    Lock.show(!!j.setup);
+  }
+  return r;
 };
 
 // ── API ────────────────────────────────────────────────────────────────────
@@ -2376,7 +2485,7 @@ const App = {
         <div class="form-row">${f('휴대폰 (담당자)','mobile')}${f('이메일','email')}</div>
         <div class="form-row">${f('업태','biz_type')}${f('종목','biz_item')}</div>
         <div class="form-group"><label>입금계좌 — 한 줄에 하나씩 (첫 줄은 거래명세서 기본 계좌)</label>
-          <textarea id="co-bank" style="min-height:70px" placeholder="기업은행 917-036865-01-016 윌로펌프서비스(강한빛)&#10;기업은행 439-063779-02-011 강한빛">${esc(co.bank)}</textarea></div>
+          <textarea id="co-bank" style="min-height:70px" placeholder="은행 이름 000-000000-00-000 예금주">${esc(co.bank)}</textarea></div>
         <div class="form-group"><label>견적서 기본 비고</label><textarea id="co-quote_note" style="min-height:60px">${esc(co.quote_note)}</textarea></div>
         <div class="form-group"><label>문서 배치 — 견적서 · 명세서 · 계약서 · 완료서에 모두 적용</label>
           <input type="hidden" id="co-layout" value="${esc(co.layout || 'table')}">
@@ -2412,6 +2521,10 @@ const App = {
             <div style="grid-column:span 2"><div class="mini-label">단가</div><input id="np-price" inputmode="numeric" placeholder="200,000"></div></div>
           <button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="App.addManualPrice()">+ 품목 추가</button>
         </div>
+      </div>
+      <div class="edit-section"><h3>비밀번호</h3>
+        <button class="btn btn-outline" style="margin-bottom:10px" onclick="App.openModal('modal-password')">비밀번호 변경</button>
+        <button class="btn btn-outline" onclick="Lock.logout()">이 기기에서 로그아웃</button>
       </div>
       <div id="server-info" style="text-align:center;font-size:12px;color:var(--sub);padding:8px 0 24px"></div>`;
     fetch('/api/health').then(r => r.json()).then(h => {

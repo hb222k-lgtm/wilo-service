@@ -1,8 +1,11 @@
-from flask import Flask, request, jsonify, send_from_directory, send_file
+from flask import Flask, request, jsonify, send_from_directory, send_file, session
+from flask.sessions import SecureCookieSessionInterface
 from flask_cors import CORS
 from PIL import Image, ImageOps
-import sqlite3, os, uuid, io, json, secrets
+import sqlite3, os, uuid, io, json, secrets, hashlib, time
 from datetime import datetime, timedelta, timezone
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 try:
@@ -14,6 +17,7 @@ except ImportError:
 
 app = Flask(__name__, static_folder='static')
 CORS(app)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)  # Railway 프록시 뒤의 실제 IP·https 여부
 
 # Railway는 DATA_DIR 환경변수로 볼륨 경로를 지정, 로컬은 'data' 사용
 DATA_DIR  = os.environ.get('DATA_DIR', 'data')
@@ -164,6 +168,10 @@ def init_db():
             key TEXT PRIMARY KEY,
             value TEXT
         );
+        CREATE TABLE IF NOT EXISTS login_fails (
+            ip TEXT NOT NULL,
+            at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS documents (
             id TEXT PRIMARY KEY,
             doc_type TEXT NOT NULL,
@@ -210,6 +218,167 @@ def migrate_db():
     conn.close()
 
 migrate_db()
+
+
+def persistent_secret(conn, key):
+    # 두 워커가 동시에 만들어도 하나만 남도록 INSERT OR IGNORE 후 다시 읽는다
+    conn.execute('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)', (key, secrets.token_urlsafe(32)))
+    conn.commit()
+    return conn.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()['value']
+
+
+# ── 비밀번호 잠금 ─────────────────────────────────────────────────────────────
+# 비밀번호는 앱을 처음 열 때 만든다. 만들기 전에도 자료는 잠겨 있다.
+# 잊어버렸을 때: Railway 변수에 APP_PASSWORD를 넣으면 그 값이 비밀번호가 된다.
+# 비밀번호 없이 열리는 곳: 찬양팀 화면(/band)과 그 악보, 카드뉴스(/card), 캘린더 구독(주소 열쇠로 확인)
+
+PUBLIC_RULES = ('/api/band/', '/api/auth/', '/api/health')
+MIN_PASSWORD = 8
+MAX_FAILS, FAIL_WINDOW = 10, 15 * 60
+
+
+class SessionInterface(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app):
+        return request.is_secure  # 로컬(http)에서도 로그인되게
+
+
+_conn = get_db()
+app.secret_key = persistent_secret(_conn, 'session_secret')
+_conn.close()
+app.session_interface = SessionInterface()
+app.config.update(SESSION_COOKIE_NAME='wilo_session', SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SAMESITE='Lax', PERMANENT_SESSION_LIFETIME=timedelta(days=365))
+
+
+def stored_password(conn):
+    env = os.environ.get('APP_PASSWORD')
+    if env:
+        return 'env:' + env
+    row = conn.execute("SELECT value FROM settings WHERE key='password_hash'").fetchone()
+    return row['value'] if row else None
+
+
+def password_ok(stored, password):
+    if stored.startswith('env:'):
+        return secrets.compare_digest(stored[4:].encode(), password.encode())
+    return check_password_hash(stored, password)
+
+
+def login_mark(stored):
+    # 비밀번호가 바뀌면 값도 바뀌어서 다른 기기의 로그인이 모두 풀린다
+    return hashlib.sha256((app.secret_key + stored).encode()).hexdigest()
+
+
+def start_session(stored):
+    session.clear()
+    session.permanent = True
+    session['mark'] = login_mark(stored)
+
+
+def signed_in(stored):
+    return bool(stored) and secrets.compare_digest(session.get('mark', ''), login_mark(stored))
+
+
+def too_many_fails(conn):
+    since = int(time.time()) - FAIL_WINDOW
+    conn.execute('DELETE FROM login_fails WHERE at < ?', (since,))
+    conn.commit()
+    return conn.execute('SELECT COUNT(*) FROM login_fails WHERE ip=?',
+                        (request.remote_addr or '',)).fetchone()[0] >= MAX_FAILS
+
+
+def record_fail(conn):
+    conn.execute('INSERT INTO login_fails (ip,at) VALUES (?,?)', (request.remote_addr or '', int(time.time())))
+    conn.commit()
+
+
+def body_text(key):
+    value = (request.get_json(silent=True) or {}).get(key)
+    return value if isinstance(value, str) else ''
+
+
+@app.before_request
+def require_password():
+    rule = request.url_rule.rule if request.url_rule else ''
+    if not rule.startswith('/api/') or rule.startswith(PUBLIC_RULES):
+        return None
+    if request.endpoint in ('serve_photo', 'serve_thumb') and request.view_args['folder'].startswith('band_'):
+        return None  # 찬양팀 악보
+    conn = get_db()
+    stored = stored_password(conn)
+    conn.close()
+    if signed_in(stored):
+        return None
+    return jsonify({'error': '비밀번호를 입력하세요', 'setup': stored is None}), 401
+
+
+@app.route('/api/auth/setup', methods=['POST'])
+def auth_setup():
+    if is_band_host():
+        return jsonify({'error': '윌로 서비스 주소에서 설정하세요'}), 403
+    password = body_text('password')
+    if len(password) < MIN_PASSWORD:
+        return jsonify({'error': f'{MIN_PASSWORD}자 이상으로 정하세요'}), 400
+    conn = get_db()
+    made = 0
+    if stored_password(conn) is None:
+        made = conn.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('password_hash',?)",
+                            (generate_password_hash(password),)).rowcount
+        conn.commit()
+    stored = stored_password(conn)
+    conn.close()
+    if not made:
+        return jsonify({'error': '비밀번호가 이미 있습니다', 'setup': False}), 409
+    start_session(stored)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/auth/login', methods=['POST'])
+def auth_login():
+    conn = get_db()
+    try:
+        if too_many_fails(conn):
+            return jsonify({'error': '여러 번 틀려서 잠겼습니다. 15분 뒤에 다시 하세요'}), 429
+        stored = stored_password(conn)
+        if not stored or not password_ok(stored, body_text('password')):
+            record_fail(conn)
+            return jsonify({'error': '비밀번호가 맞지 않습니다'}), 403
+    finally:
+        conn.close()
+    start_session(stored)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/auth/change', methods=['POST'])
+def auth_change():
+    conn = get_db()
+    try:
+        stored = stored_password(conn)
+        if not signed_in(stored):
+            return jsonify({'error': '비밀번호를 입력하세요', 'setup': stored is None}), 401
+        if stored.startswith('env:'):
+            return jsonify({'error': 'Railway의 APP_PASSWORD로 정한 비밀번호라 여기서 바꿀 수 없습니다'}), 400
+        if too_many_fails(conn):
+            return jsonify({'error': '여러 번 틀려서 잠겼습니다. 15분 뒤에 다시 하세요'}), 429
+        if not password_ok(stored, body_text('current')):
+            record_fail(conn)
+            return jsonify({'error': '지금 비밀번호가 맞지 않습니다'}), 403
+        password = body_text('password')
+        if len(password) < MIN_PASSWORD:
+            return jsonify({'error': f'{MIN_PASSWORD}자 이상으로 정하세요'}), 400
+        stored = generate_password_hash(password)
+        conn.execute("UPDATE settings SET value=? WHERE key='password_hash'", (stored,))
+        conn.commit()
+    finally:
+        conn.close()
+    start_session(stored)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/auth/logout', methods=['POST'])
+def auth_logout():
+    session.clear()
+    return jsonify({'ok': True})
 
 
 def make_thumb(src_path, thumb_path, size=(400, 400)):
@@ -650,14 +819,6 @@ def complete_schedule(scid):
 KST = timezone(timedelta(hours=9))
 
 
-def calendar_token(conn):
-    # 두 워커가 동시에 만들어도 하나만 남도록 INSERT OR IGNORE 후 다시 읽는다
-    conn.execute("INSERT OR IGNORE INTO settings (key,value) VALUES ('calendar_token',?)",
-                 (secrets.token_urlsafe(24),))
-    conn.commit()
-    return conn.execute("SELECT value FROM settings WHERE key='calendar_token'").fetchone()['value']
-
-
 def ics_escape(text):
     text = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
     return text.replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,').replace('\n', '\\n')
@@ -707,7 +868,7 @@ def schedule_event(row, stamp):
 @app.route('/api/calendar/link', methods=['GET'])
 def calendar_link():
     conn = get_db()
-    token = calendar_token(conn)
+    token = persistent_secret(conn, 'calendar_token')
     conn.close()
     return jsonify({'path': f'/calendar/{token}.ics'})
 
@@ -715,7 +876,7 @@ def calendar_link():
 @app.route('/calendar/<token>.ics', methods=['GET'])
 def calendar_feed(token):
     conn = get_db()
-    if not secrets.compare_digest(token.encode(), calendar_token(conn).encode()):
+    if not secrets.compare_digest(token.encode(), persistent_secret(conn, 'calendar_token').encode()):
         conn.close()
         return 'Not found', 404
     rows = conn.execute('''

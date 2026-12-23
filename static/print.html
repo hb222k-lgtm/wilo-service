@@ -525,7 +525,9 @@ function sampleDoc(type, co){
 }
 
 async function initPreview(params){
-  const companies = await (await fetch('/api/settings/companies')).json();
+  const r = await fetch('/api/settings/companies');
+  if(r.status === 401) return goBack();  // 잠겨 있으면 앱의 비밀번호 화면으로
+  const companies = await r.json();
   const co = {...(companies.find(c => c.id === params.get('c')) || companies[0])};
   if(params.get('theme')) co.theme = params.get('theme');
   if(params.get('layout')) co.layout = params.get('layout');
@@ -566,6 +568,7 @@ async function init(){
   const el = document.getElementById('pages');
   try {
     const r = await fetch('/api/documents/' + id);
+    if(r.status === 401) return goBack();  // 잠겨 있으면 앱의 비밀번호 화면으로
     if(!r.ok) throw new Error();
     const doc = await r.json();
     const co = doc.company;

@@ -11,13 +11,13 @@
 
 /* ── 문서 디자인(시안) — 발행처마다 하나를 골라 씀. 같은 값이 exports.py THEMES에도 있음 ── */
 .sheet{--lab-bg:#efefef;--lab-fg:#000;--line:#777;--accent:#000;--soft:#dfe5ee;--font:'Noto Sans KR',sans-serif;
-  --title-deco:underline;--title-align:center;--title-spacing:.5em;--title-border:none;--bar:transparent}
+  --title-line:.6mm solid #000;--title-w:fit-content;--title-align:center;--title-spacing:.5em;--title-border:none;--bar:transparent}
 .theme-blue{--lab-bg:#e3edf9;--lab-fg:#0b3f7a;--line:#8fa9c9;--accent:#0b4f9c;--soft:#e3edf9;
-  --title-deco:none;--bar:#0b4f9c}
+  --title-line:none;--title-w:auto;--bar:#0b4f9c}
 .theme-modern{--lab-bg:#e9ecef;--lab-fg:#2f3640;--line:#9aa0a6;--accent:#2f3640;--soft:#f1f3f5;
-  --title-deco:none;--title-align:left;--title-spacing:.08em;--title-border:3px solid #2f3640}
+  --title-line:3px solid #2f3640;--title-w:auto;--title-align:left;--title-spacing:.08em;--title-border:3px solid #2f3640}
 .theme-serif{--lab-bg:#e8f1ec;--lab-fg:#1f4d3a;--line:#8aa898;--accent:#1f4d3a;--soft:#e8f1ec;
-  --font:'Noto Serif KR',serif;--title-deco:none;--title-border:4px double #1f4d3a}
+  --font:'Noto Serif KR',serif;--title-line:4px double #1f4d3a;--title-w:auto;--title-border:4px double #1f4d3a}
 .sheet{font-family:var(--font)}
 .sheet::before{content:'';position:absolute;left:0;right:0;top:0;height:2mm;background:var(--bar)}
 .theme-modern .title,.theme-modern .wc-title{padding-left:0}
@@ -56,8 +56,9 @@ th,.lab{background:var(--lab-bg);color:var(--lab-fg);text-align:center;font-weig
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .ctr{text-align:center}
 .title{font-size:23pt;font-weight:700;text-align:var(--title-align);letter-spacing:var(--title-spacing);
-  text-decoration:var(--title-deco);color:var(--accent);border-bottom:var(--title-border);
-  text-underline-offset:6px;margin:2mm 0 6mm;padding-left:var(--title-spacing);padding-bottom:1mm}
+  /* 제목 밑줄은 테두리로 긋는다 — text-decoration 밑줄은 PDF로 뜰 때 글자와 겹친다 */
+  color:var(--accent);width:var(--title-w);border-bottom:var(--title-line);margin:2mm auto 6mm;padding-left:var(--title-spacing);padding-bottom:1mm}
+.st-title{letter-spacing:.35em;padding-left:.35em}
 .logo{height:7mm}
 .stamp-wrap{position:relative;display:inline-block}
 /* 직인은 여백으로 가운데를 맞춘다 — transform을 쓰면 PDF로 뜰 때 html2canvas가 이 칸만 배치를 다시 계산해 아이폰에서 자리가 밀린다 */
@@ -112,7 +113,7 @@ th,.lab{background:var(--lab-bg);color:var(--lab-fg);text-align:center;font-weig
 .op-gap{height:3mm}
 
 /* 하자보증 이행각서 */
-.wr-title{letter-spacing:.2em;padding-left:.2em;margin:5mm 0 7mm}
+.wr-title{letter-spacing:.2em;padding-left:.2em;margin:5mm auto 7mm}
 .wr-info td{height:9.6mm;font-size:10.5pt;padding:1.6mm 4mm}
 .wr-lead{margin:6mm 0 4mm;word-break:keep-all}
 .wr-flow{font-size:11pt;line-height:1.75}
@@ -245,7 +246,7 @@ function renderStatement(doc, co){
       <td class="num">${won(it.price)}</td><td class="num">${won(a)}</td><td class="num">${d.vat_mode === 'none' ? '-' : won(itemTax(a, d.vat_mode))}</td></tr>`;
   }
   return `<div class="sheet">
-    <div class="title" style="letter-spacing:.35em">거래명세서</div>
+    <div class="title st-title">거래명세서</div>
     <div class="head-grid" style="margin-bottom:0">
       <table style="width:70mm"><tr><td class="lab" style="width:20mm">일 자</td><td>${dot(doc.doc_date)}</td></tr></table>
       <div style="text-align:right">${logoImg(co)}</div>

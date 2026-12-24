@@ -4,7 +4,8 @@
   블록: ('p', 문단) · ('s', 여백mm) · ('t', 표) · ('br',) 페이지 나눔
   표:   widths=[열 너비 mm...], rows=[(행 높이 mm, [셀...])]  — 셀은 HTML처럼 병합된 칸은 생략
 """
-import io, os, zipfile, random
+import calendar, io, math, os, zipfile, random
+from datetime import date, timedelta
 from xml.sax.saxutils import escape
 from PIL import Image, ImageOps
 
@@ -12,7 +13,7 @@ PAGE_W = 180  # A4 본문 폭(mm), 좌우 여백 15mm
 STAMP = 15    # 직인 크기(mm)
 
 TYPE_NAME = {'quote': '견적서', 'statement': '거래명세서', 'contract': '공사도급표준계약서', 'completion': '작업완료확인서',
-             'opinion': '소견서'}
+             'opinion': '소견서', 'warranty': '하자보증 이행각서'}
 GRAY = '#EFEFEF'
 BLUE = '#DFE5EE'
 
@@ -672,11 +673,11 @@ def side_opinion(doc, co):
 
 NEW_LAYOUTS = {
     'letter': {'quote': lambda d, c: letter_trade(d, c, 'quote'), 'statement': lambda d, c: letter_trade(d, c, 'statement'),
-               'contract': pretty_contract, 'completion': letter_completion, 'opinion': letter_opinion},
+               'contract': pretty_contract, 'completion': letter_completion, 'opinion': letter_opinion, 'warranty': lambda d, c: letter_warranty(d, c)},
     'card': {'quote': lambda d, c: card_trade(d, c, 'quote'), 'statement': lambda d, c: card_trade(d, c, 'statement'),
-             'contract': pretty_contract, 'completion': card_completion, 'opinion': card_opinion},
+             'contract': pretty_contract, 'completion': card_completion, 'opinion': card_opinion, 'warranty': lambda d, c: card_warranty(d, c)},
     'sidebar': {'quote': lambda d, c: side_trade(d, c, 'quote'), 'statement': lambda d, c: side_trade(d, c, 'statement'),
-                'contract': pretty_contract, 'completion': side_completion, 'opinion': side_opinion},
+                'contract': pretty_contract, 'completion': side_completion, 'opinion': side_opinion, 'warranty': lambda d, c: side_warranty(d, c)},
 }
 
 
@@ -762,8 +763,136 @@ def layout_opinion(doc, co):
     ] + opinion_body(doc)
 
 
+# ── 하자보증 이행각서 (계산 규칙은 static/doc-utils.js와 같음) ────────────────────
+
+def months_label(m):
+    y, r = divmod(int(m or 0), 12)
+    return ' '.join(x for x in [y and f'{y}년', r and f'{r}개월'] if x)
+
+
+def warranty_end(start, m):
+    """시작일부터 m개월이 되는 마지막 날 (2026-12-24, 12 → 2027-12-23)"""
+    m = int(m or 0)
+    if not start or m <= 0:
+        return ''
+    y, mo, d = map(int, start.split('-'))
+    y, mo = y + (mo - 1 + m) // 12, (mo - 1 + m) % 12 + 1
+    last = calendar.monthrange(y, mo)[1]
+    end = date(y, mo, last) if d > last else date(y, mo, d) - timedelta(days=1)
+    return end.isoformat()
+
+
+def warranty_period(d):
+    label, s, e = months_label(d.get('warranty_months')), d.get('warranty_start'), d.get('warranty_end')
+    if not s or not e:
+        return f'준공일로부터 {label}' if label else ''
+    same = label and warranty_end(s, d.get('warranty_months')) == e
+    return f'{ymd_short(s)} ~ {ymd_short(e)}' + (f" ({'준공일로부터 ' if s == d.get('end_date') else ''}{label})" if same else '')
+
+
+def half_up(x):  # 화면(JS Math.round)과 같은 반올림
+    return int(x + 0.5)
+
+
+def warranty_rows(doc):
+    d, amt = doc['data'], int(doc.get('supply_amount') or 0)
+    bond, rate = int(d.get('bond_amount') or 0), float(d.get('bond_rate') or 0)
+    total = amt + (half_up(amt * 0.1) if d.get('vat_mode') == 'excluded' else 0)
+    auto = d.get('vat_mode') == 'excluded' and bond == half_up(total * rate / 100)
+    rows = [('공사명', doc.get('title')),
+            ('계약금액', f"일금 {kor_num(amt)}원정 (₩{won(amt)}, {vat_label(d.get('vat_mode'))})" if amt else ''),
+            ('계약일자', ymd_short(d.get('contract_date'))), ('준공일자', ymd_short(d.get('end_date'))),
+            ('하자담보기간', warranty_period(d)),
+            ('하자보증금율', f"계약금액의 {rate:g}%{' (부가세 포함 금액 기준)' if auto else ''}" if bond and rate else ''),
+            ('하자보증금액', f'일금 {kor_num(bond)}원정 (₩{won(bond)})' if bond else '')]
+    return [(k, v) for k, v in rows if v]
+
+
+def warranty_title(doc):
+    return doc['data'].get('form_title') or TYPE_NAME['warranty']
+
+
+def text_height(text, width, size, line=1.75):
+    """칸 너비(mm)에서 줄바꿈될 줄 수로 행 높이(mm)를 어림"""
+    em = size * 25.4 / 72
+    w = sum(em * (0.5 if ord(c) < 0x2000 and not c.isupper() else 0.98) for c in text)
+    return max(1, math.ceil(w / (width - 6))) * em * line + 1
+
+
+def warranty_text(doc, width, size=10.5):
+    """각서 문장과 이행 내용 — 긴 문장이 엑셀에서도 줄바꿈되도록 표 행으로"""
+    lead = ('당사는 위 공사의 하자이행보증증권을 대신하여 이 각서를 제출하며, 하자담보기간 동안 아래 사항을 성실히 이행할 것을 각서합니다.'
+            if doc['data'].get('in_lieu') else '당사는 위 공사에 대하여 하자담보기간 동안 아래 사항을 성실히 이행할 것을 각서합니다.')
+    rows = [(text_height(lead, width, size), [C(lead, size=size, b=NONE)]), (3, [C(b=NONE)])]
+    for line in (doc['data'].get('body') or '').split('\n'):
+        if not line.strip():
+            rows.append((2.5, [C(b=NONE)]))
+            continue
+        bold = line.strip().startswith('**') and line.strip().endswith('**')
+        text = line.replace('**', '')
+        rows.append((text_height(text, width, size), [C(text, size=size, bold=bold, b=NONE)]))
+    return rows
+
+
+def warranty_sign(doc, co, to=True):
+    row = lambda k, v: (7.5, [C(b=NONE), C(k, size=10.5, color=MUTED, b=NONE), C(v, cs=3, size=10.5, b=NONE)])
+    blocks = [
+        ('s', 9), P(ymd(doc['doc_date']), size=13, align='CENTER'), ('s', 7),
+        T([84, 26, 24, 16, 30], [
+            (8, [C(b=NONE), C('각서인', cs=4, size=11.5, bold=True, color=ACCENT, b=NONE)]),
+            row('주소', co.get('address')), row('상호', co.get('name')), row('사업자번호', co.get('biz_no')),
+            (8, [C(b=NONE), C('대표자', size=10.5, color=MUTED, b=NONE), C(co.get('ceo'), size=10.5, b=NONE),
+                 C('(인)', size=10.5, align='CENTER', b=NONE, stamp=True), C(b=NONE)]),
+        ], border=False)]
+    return blocks + ([('s', 9), P(f"{doc['client_name']}   귀하", size=15, bold=True)] if to else [('s', 5)])  # 직인 아래쪽이 잘리지 않게 여백
+
+
+def warranty_info(doc, first=0):
+    return T([36, 144], [(max(9.5, text_height(v, 144, 10.5)), [C(k, color=ACCENT, bold=True, size=10.5, b=HAIR), C(v, size=10.5, b=HAIR)])
+                         for k, v in warranty_rows(doc)[first:]], border=False)
+
+
+def layout_warranty(doc, co):
+    return [
+        ('s', 6), P(warranty_title(doc), size=22, bold=True, align='CENTER', title=True), ('s', 9),
+        T([36, 144], [(max(10.5, text_height(v, 144, 10.5)), [lab(k), C(v, size=10.5)]) for k, v in warranty_rows(doc)]),
+        ('s', 7), T([180], warranty_text(doc, 180, 11), border=False),
+    ] + warranty_sign(doc, co)
+
+
+def letter_warranty(doc, co):
+    return letter_head(co, warranty_title(doc), doc) + [
+        ('s', 6), warranty_info(doc), ('s', 7), T([180], warranty_text(doc, 180), border=False),
+    ] + warranty_sign(doc, co)
+
+
+def card_warranty(doc, co):
+    return card_top(co, warranty_title(doc), 'WARRANTY', doc) + [
+        ('s', 5),
+        T([88, 4, 88], [
+            (6.5, [C('제출처', bg=SOFT, color=ACCENT, bold=True, size=8.5), C(rs=2), C('공사명', color=ACCENT, bold=True, size=8.5, b=(1, 1, 1, 0))]),
+            (12, [C(f"{doc['client_name']} 귀하", bg=SOFT, bold=True, size=11), C(doc.get('title') or '-', color=ACCENT, bold=True, size=11, b=(1, 1, 0, 1))]),
+        ], border=False),
+        ('s', 4), warranty_info(doc, 1 if doc.get('title') else 0), ('s', 6), T([180], warranty_text(doc, 180), border=False),
+    ] + warranty_sign(doc, co, to=False)
+
+
+def side_warranty(doc, co):
+    main = [(12, [C(warranty_title(doc), cs=2, size=19, bold=True, color=ACCENT)]),
+            (6, [C(doc_meta(doc, 'WARRANTY'), cs=2, size=8.5, color=MUTED)]),
+            (12, [C(f"{doc['client_name']}   귀하", cs=2, size=13, bold=True, valign='BOTTOM')]), (4, [C(cs=2)])]
+    main += [(max(9.5, text_height(v, 98, 10)), [C(k, color=ACCENT, bold=True, size=10, b=HAIR), C(v, size=10, b=HAIR)]) for k, v in warranty_rows(doc)]
+    main.append((6, [C(cs=2)]))
+    for h, cells in warranty_text(doc, 128, 10):
+        cells[0]['cs'] = 2
+        main.append((h, cells))
+    used = sum(h for h, _ in main) + 27  # 직인 칸 27mm
+    main.append((max(6, 258 - used), [C(cs=2)]))
+    return [side_page(doc, co, main, 2, [30, 98]), ('s', 4)]
+
+
 LAYOUTS = {'quote': layout_quote, 'statement': layout_statement, 'contract': layout_contract, 'completion': layout_completion,
-           'opinion': layout_opinion}
+           'opinion': layout_opinion, 'warranty': layout_warranty}
 
 
 def build_blocks(doc, co):

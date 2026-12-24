@@ -1137,9 +1137,9 @@ def serve_stamp():
     return resp
 
 
-# ── Documents (견적서 / 거래명세서 / 계약서 / 작업완료확인서) ─────────────────
+# ── Documents (견적서 / 거래명세서 / 계약서 / 작업완료확인서 / 소견서 / 하자보증 이행각서) ─────────────────
 
-DOC_PREFIX = {'quote': 'Q', 'statement': 'S', 'contract': 'C', 'completion': 'W', 'opinion': 'O'}
+DOC_PREFIX = {'quote': 'Q', 'statement': 'S', 'contract': 'C', 'completion': 'W', 'opinion': 'O', 'warranty': 'D'}
 
 
 def doc_row(r):
@@ -1262,13 +1262,13 @@ def export_document(did, fmt):
     logo = os.path.join(app.static_folder, 'wilo-partner-logo.png') if company.get('show_logo') else None
     images = exports.Images(PHOTO_DIR, stamp_path(company['id']), logo)
     blocks = exports.build_blocks(doc, company)
-    name = exports.TYPE_NAME[doc['doc_type']]
+    name = doc['data'].get('form_title') or exports.TYPE_NAME[doc['doc_type']]
     if fmt == 'xlsx':
         data = exports.render_xlsx(blocks, images, name, exports.theme_of(company))
         mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     else:
-        # 작업완료서 이중 테두리는 표형 배치에서만
-        page_border = doc['doc_type'] == 'completion' and (company.get('layout') or 'table') == 'table'
+        # 작업완료서 · 이행각서 이중 테두리는 표형 배치에서만
+        page_border = doc['doc_type'] in ('completion', 'warranty') and (company.get('layout') or 'table') == 'table'
         data = exports.render_hwpx(blocks, images, name, page_border=page_border,
                                    theme=exports.theme_of(company))
         mime = 'application/hwp+zip'

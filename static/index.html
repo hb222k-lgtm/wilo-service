@@ -481,6 +481,7 @@ details.client summary::-webkit-details-marker{display:none}
         <button class="doc-type-btn" onclick="App.newDoc('contract')"><span>🤝</span>계약서</button>
         <button class="doc-type-btn" onclick="App.newDoc('completion')"><span>✅</span>작업완료확인서</button>
         <button class="doc-type-btn" onclick="App.newDoc('opinion')"><span>🔍</span>소견서</button>
+        <button class="doc-type-btn" onclick="App.newDoc('warranty')"><span>🛡️</span>하자보증 이행각서</button>
       </div>
     </div>
   </div>
@@ -673,6 +674,7 @@ const DOC_TYPES = {
   contract:   {name:'공사도급계약서', short:'계약서', icon:'🤝', client:'발주처',          date:'계약일자'},
   completion: {name:'작업완료확인서', short:'완료서', icon:'✅', client:'발주처',          date:'확인일자'},
   opinion:    {name:'소견서',         short:'소견서', icon:'🔍', client:'수신',            date:'작성일자'},
+  warranty:   {name:'하자보증 이행각서', short:'이행각서', icon:'🛡️', client:'제출처',       date:'작성일자'},
 };
 const PHOTO_CAPTIONS = ['작업전', '작업중', '작업 완료'];
 // 문서 배치 (설정 화면 그림 — 실제 양식은 print.html · print-layouts.js · exports.py)
@@ -1951,6 +1953,9 @@ const App = {
       warranty:'준공일로부터 6개월', delay_rate:'계약금액(VAT 포함) × (1/1000) × 총 지체일수',
       start_date:'', end_date:'', etc_note:'', attachments:'1. 견적서'};
     if(type === 'opinion') return {client, body:'', photo_layout:'grid', photos:[]};
+    // 보증금율 · 기간 기본값은 계약서 기본값(10%, 준공일로부터 6개월)과 같게
+    if(type === 'warranty') return {client, vat_mode:'excluded', contract_date:'', end_date:TODAY, bond_rate:10, bond_amount:0,
+      warranty_months:6, warranty_start:TODAY, warranty_end:warrantyEnd(TODAY, 6), in_lieu:true, form_title:WARRANTY_TITLE, body:WARRANTY_BODY};
     return {client, vat_mode:'excluded', contract_date:'', start_date:TODAY, end_date:TODAY,
       photo_layout:'grid', photos:[], groups:[{title:'', photos:[]}]};
   },
@@ -2022,7 +2027,7 @@ const App = {
       <div class="form-row">
         ${this._f(t.date, 'doc_date', {type:'date'})}
         ${d.doc_type === 'quote' ? this._f('유효기간', 'data.valid_until', {ph:'예) 견적 후 30일'}) : ''}
-        ${d.doc_type === 'completion' ? this._f('계약일자', 'data.contract_date', {type:'date'}) : ''}
+        ${['completion','warranty'].includes(d.doc_type) ? this._f('계약일자', 'data.contract_date', {type:'date'}) : ''}
       </div>
       <details class="client" ${['statement','contract'].includes(d.doc_type) ? 'open' : ''}>
         <summary>거래처 상세 ▾ <span style="font-weight:400;color:var(--sub);font-size:12px">사업자번호 · 대표자 · 주소 · 연락처</span></summary>
@@ -2070,7 +2075,8 @@ const App = {
             </select></div>
         </div>
         <div class="totals-box" id="doc-totals"></div>
-        <div class="form-row">${this._f('착공일', 'data.start_date', {type:'date'})}${this._f('준공일', 'data.end_date', {type:'date'})}</div>
+        ${d.doc_type === 'warranty' ? this._f('준공일', 'data.end_date', {type:'date'})
+          : `<div class="form-row">${this._f('착공일', 'data.start_date', {type:'date'})}${this._f('준공일', 'data.end_date', {type:'date'})}</div>`}
       </div>`;
     }
 
@@ -2083,6 +2089,8 @@ const App = {
         ${this._f('붙임서류', 'data.attachments')}
       </div>`;
     }
+
+    if(d.doc_type === 'warranty') html += this.warrantyHtml();
 
     if(d.doc_type === 'completion') {
       const grid = (d.data.photo_layout || 'rows') === 'grid';
@@ -2105,6 +2113,65 @@ const App = {
 
     document.getElementById('doc-edit-content').innerHTML = html;
     this.updateDocTotals();
+    if(d.doc_type === 'warranty') this.syncWarranty();
+  },
+
+  // 하자보증 이행각서: 하자담보기간 · 보증금 · 각서 내용
+  warrantyHtml() {
+    const w = this.doc.data, months = [6, 12, 24, 36];
+    return `<div class="edit-section"><h3>하자담보기간</h3>
+        <div class="chips" style="padding:0 0 12px">
+          ${months.map(m => `<button class="chip ${+w.warranty_months === m ? 'active' : ''}" onclick="App.setWarrantyMonths(${m})">${monthsLabel(m)}</button>`).join('')}
+        </div>
+        <div class="form-row">${this._f('시작일', 'data.warranty_start', {type:'date'})}${this._f('끝나는 날', 'data.warranty_end', {type:'date'})}</div>
+        <div style="font-size:12px;color:var(--sub);line-height:1.5">준공일부터 자동으로 계산됩니다 · 날짜를 직접 고쳐도 됩니다</div>
+      </div>
+      <div class="edit-section"><h3>하자보증금</h3>
+        <div class="form-row">${this._f('보증금율 (%)', 'data.bond_rate', {num:true, ph:'10'})}${this._f('하자보증금액 (원)', 'data.bond_amount', {num:true})}</div>
+        <div style="font-size:12px;color:var(--sub);line-height:1.5" id="bond-note"></div>
+      </div>
+      <div class="edit-section"><h3>각서 내용</h3>
+        ${this._f('문서 제목', 'data.form_title', {ph:WARRANTY_TITLE})}
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 14px;cursor:pointer">
+          <input type="checkbox" ${w.in_lieu ? 'checked' : ''} onchange="App.setWarrantyLieu(this.checked)" style="width:20px;height:20px;flex:none">
+          하자증권을 대신해서 내는 각서입니다</label>
+        <div class="form-group"><label>이행 내용</label>
+          <textarea data-k="data.body" style="min-height:260px;line-height:1.6">${esc(w.body || '')}</textarea></div>
+      </div>`;
+  },
+
+  setWarrantyMonths(m) {
+    const w = this.doc.data;
+    w.warranty_months = m;
+    if(w.end_date) w.warranty_start = w.end_date;
+    w.warranty_end = warrantyEnd(w.warranty_start, m);
+    this._docDirty = true;
+    this.renderDocEditor();
+  },
+
+  setWarrantyLieu(on) { this.doc.data.in_lieu = on; this._docDirty = true; },
+
+  // 금액 · 준공일을 고치면 보증금액 · 하자담보기간을 다시 계산
+  syncWarranty(k) {
+    const d = this.doc, w = d.data;
+    const put = (key, v, num) => {
+      setPath(d, key, v);
+      const el = document.querySelector(`#doc-edit-content [data-k="${key}"]`);
+      if(el) el.value = num ? (v ? won(v) : '') : v;
+    };
+    if(['supply_amount', 'data.vat_mode', 'data.bond_rate'].includes(k))
+      put('data.bond_amount', warrantyBond(d.supply_amount, w.vat_mode, w.bond_rate), true);
+    if(k === 'data.end_date' && +w.warranty_months) put('data.warranty_start', w.end_date);
+    if(['data.end_date', 'data.warranty_start'].includes(k) && +w.warranty_months)
+      put('data.warranty_end', warrantyEnd(w.warranty_start, +w.warranty_months));
+    if(k === 'data.warranty_end' && w.warranty_end !== warrantyEnd(w.warranty_start, +w.warranty_months)) {
+      w.warranty_months = 0;  // 직접 고친 날짜는 그대로 둔다
+      document.querySelectorAll('#doc-edit-content .chip.active').forEach(c => c.classList.remove('active'));
+    }
+    const note = document.getElementById('bond-note');
+    if(note) note.textContent = +w.bond_amount
+      ? `일금 ${korNum(w.bond_amount)}원정 · 부가세를 포함한 계약금액으로 계산하며, 직접 고쳐도 됩니다`
+      : '금액이 비어 있으면 문서에 보증금 줄이 나오지 않습니다' + (/하자보증금액/.test(w.body || '') ? ' · 아래 이행 내용의 "하자보증금액" 문구도 확인하세요' : '');
   },
 
   itemsHtml() {
@@ -2221,6 +2288,7 @@ const App = {
     setPath(this.doc, k, v);
     this._docDirty = true;
     this.updateDocTotals();
+    if(this.doc.doc_type === 'warranty') this.syncWarranty(k);
   },
 
   docAddItem() { this.doc.data.items.push(blankItem()); this.renderDocEditor(); },
@@ -2436,10 +2504,29 @@ const App = {
     if(data.items && 'bank' in src.data) data.bank = src.data.bank;
     ['start_date','end_date'].forEach(k => { if(src.data[k] && k in data) data[k] = src.data[k]; });
     if(toType === 'completion') data.contract_date = src.doc_type === 'contract' ? src.doc_date : (src.data.contract_date || '');
+    if(toType === 'warranty') await this.fillWarranty(data, src);
     if((src.data.photos || []).length && 'photos' in data) data.photos = JSON.parse(JSON.stringify(src.data.photos));
     await this.openDocEditor({id:null, doc_type:toType, site_id:src.site_id, title:src.title, client_name:src.client_name,
       doc_date:TODAY, supply_amount:src.supply_amount, tax_amount:src.tax_amount, source_id:src.id, data});
     this.toast(`${DOC_TYPES[src.doc_type].short} 내용을 가져왔습니다 — 확인 후 저장하세요`);
+  },
+
+  // 이행각서: 계약서가 있으면(이어서 만든 문서 포함) 계약일 · 하자보증금율 · 하자담보기간을 그대로 가져온다
+  async fillWarranty(data, src) {
+    let c = src;
+    for(let i = 0; i < 5 && c && c.doc_type !== 'contract'; i++)
+      c = c.source_id ? await API.get('/documents/' + c.source_id).catch(() => null) : null;
+    data.contract_date = c ? c.doc_date : (src.data.contract_date || '');
+    if(c) {
+      const rate = /(\d+(?:\.\d+)?)\s*%/.exec(c.data.defect_bond || '');
+      const term = /(\d+)\s*(개월|년)/.exec(c.data.warranty || '');
+      data.bond_rate = rate ? +rate[1] : 0;  // '생략'처럼 비율이 없으면 비워 둔다
+      if(c.data.warranty) data.warranty_months = term ? +term[1] * (term[2] === '년' ? 12 : 1) : 0;
+      if(!src.data.end_date && c.data.end_date) data.end_date = c.data.end_date;
+    }
+    data.warranty_start = data.end_date;
+    data.warranty_end = warrantyEnd(data.end_date, data.warranty_months);
+    data.bond_amount = warrantyBond(src.supply_amount, data.vat_mode, data.bond_rate);
   },
 
   // 방문기록(작업내용 + 사진) → 작업완료확인서
@@ -2498,7 +2585,7 @@ const App = {
         <div class="form-group"><label>입금계좌 — 한 줄에 하나씩 (첫 줄은 거래명세서 기본 계좌)</label>
           <textarea id="co-bank" style="min-height:70px" placeholder="은행 이름 000-000000-00-000 예금주">${esc(co.bank)}</textarea></div>
         <div class="form-group"><label>견적서 기본 비고</label><textarea id="co-quote_note" style="min-height:60px">${esc(co.quote_note)}</textarea></div>
-        <div class="form-group"><label>문서 배치 — 견적서 · 명세서 · 계약서 · 완료서에 모두 적용</label>
+        <div class="form-group"><label>문서 배치 — 모든 문서에 적용</label>
           <input type="hidden" id="co-layout" value="${esc(co.layout || 'table')}">
           <div class="theme-grid">${DOC_LAYOUT_LIST.map(l => this.layoutCardHtml(l, co)).join('')}</div>
         </div>

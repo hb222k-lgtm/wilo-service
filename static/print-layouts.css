@@ -146,3 +146,12 @@
 /* 소견서 (새 배치) */
 .ly-op-sec{border-bottom:1.5px solid var(--accent);padding-bottom:1.5mm}
 .ly-side .flow{font-size:10pt}
+
+/* 하자보증 이행각서 (새 배치) */
+.wr2-title{letter-spacing:.08em;margin-right:-.08em;white-space:nowrap}
+.lt-title .wr2-title{margin-right:.27em}
+.sd-title.wr2-title{font-size:21pt;margin-right:0}
+.wr2-info th,.wr2-info td{padding:2.2mm 2mm;font-size:10.5pt}
+.wr2-info th{width:32mm;white-space:nowrap}
+.ly-letter .wr-flow,.ly-card .wr-flow{font-size:10.5pt}
+.ly-side .wr-flow{font-size:10pt}

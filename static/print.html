@@ -107,6 +107,23 @@ th,.lab{background:var(--lab-bg);color:var(--lab-fg);text-align:center;font-weig
 .op-subject{font-size:11pt;font-weight:700;margin-bottom:4mm}
 .flow{font-size:10.5pt;line-height:1.85}
 .op-gap{height:3mm}
+
+/* 하자보증 이행각서 */
+.wr-title{letter-spacing:.2em;padding-left:.2em;margin:5mm 0 7mm}
+.wr-info td{height:9.6mm;font-size:10.5pt;padding:1.6mm 4mm}
+.wr-lead{margin:6mm 0 4mm;word-break:keep-all}
+.wr-flow{font-size:11pt;line-height:1.75}
+.wr-flow .op-line{padding-left:1.3em;text-indent:-1.3em;word-break:keep-all}
+.wr-date{text-align:center;font-size:13pt;margin:9mm 0 6mm;letter-spacing:.05em}
+.wr-sign{width:96mm;margin-left:auto}
+.wr-sign th,.wr-sign td{border:none;background:none;color:#000;height:auto;padding:.9mm 0;font-size:10.5pt;text-align:left;vertical-align:top}
+.wr-sign th{width:25mm;color:#555;font-weight:500}
+.wr-sign .who th{color:var(--accent);font-weight:700;font-size:11.5pt}
+.wr-sign .sg th,.wr-sign .sg td{padding-top:2.6mm}
+.wr-sign .stamp-wrap{margin-left:9mm}
+.wr-to{font-size:15pt;font-weight:700;margin-top:8mm}
+.wr-to small{font-size:11.5pt;font-weight:500;margin-left:1mm}
+
 .ph-title{font-size:14pt;font-weight:700;text-align:center;margin:3mm 0 6mm;color:var(--accent)}
 .ph-row{display:flex;gap:4mm;margin-bottom:5mm;align-items:stretch}
 .ph-label{width:9mm;font-weight:700;font-size:10.5pt;line-height:1.35;
@@ -136,7 +153,8 @@ th,.lab{background:var(--lab-bg);color:var(--lab-fg);text-align:center;font-weig
 <script src="/print-layouts.js"></script>
 <link rel="stylesheet" href="/print-layouts.css">
 <script>
-const TYPE_NAME = {quote:'견적서', statement:'거래명세서', contract:'공사도급표준계약서', completion:'작업완료확인서', opinion:'소견서'};
+const TYPE_NAME = {quote:'견적서', statement:'거래명세서', contract:'공사도급표준계약서', completion:'작업완료확인서', opinion:'소견서', warranty:WARRANTY_TITLE};
+function docTypeName(doc){ return (doc.data || {}).form_title || TYPE_NAME[doc.doc_type]; }
 
 function esc(s){ if(s===null||s===undefined) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function dot(d){ return d ? d.replace(/-/g,'/') : ''; }
@@ -398,6 +416,27 @@ function renderOpinion(doc, co){
   </div>` + opinionPhotos(d);
 }
 
+// ── 하자보증 이행각서 ────────────────────────────────────────────────────
+// 날짜 · 서명도 .flow 안에 넣어, 내용이 길어 다음 장으로 넘어가면 서명이 맨 끝에 오게 한다
+function warrantyEndHtml(doc, co, to=true){
+  return `<div class="wr-end"><div class="wr-date">${ymd(doc.doc_date)}</div>
+    <table class="wr-sign"><tr class="who"><th colspan="2">각서인</th></tr>
+      <tr><th>주소</th><td>${esc(co.address)}</td></tr><tr><th>상호</th><td>${esc(co.name)}</td></tr>
+      <tr><th>사업자번호</th><td>${esc(co.biz_no)}</td></tr>
+      <tr class="sg"><th>대표자</th><td>${esc(co.ceo)}<span class="stamp-wrap">(인)${stampImg(co)}</span></td></tr></table>
+    ${to ? `<div class="wr-to">${esc(doc.client_name)} <small>귀하</small></div>` : ''}</div>`;
+}
+function warrantyFlow(doc, end){
+  return `<div class="flow wr-flow" data-cont="이행 내용 (계속)"><div class="wr-lead">${warrantyLead(doc.data)}</div>${opLines(doc.data.body)}${end}</div>`;
+}
+function renderWarranty(doc, co){
+  return `<div class="sheet"><div class="frame"></div>
+    <div class="title wr-title">${esc(docTypeName(doc))}</div>
+    <table class="wr-info">${warrantyRows(doc).map(([k, v]) => `<tr><td class="lab" style="width:34mm">${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+    ${warrantyFlow(doc, warrantyEndHtml(doc, co))}
+  </div>`;
+}
+
 // 내용이 A4 한 장을 넘으면 넘치는 줄(.flow 안)을 다음 장으로 옮긴다
 function paginateFlow(root){
   for(let guard = 0; guard < 20; guard++){
@@ -409,7 +448,7 @@ function paginateFlow(root){
     const next = document.createElement('div');
     next.className = sheet.className.replace(/\bly-\S+/g, '');
     next.innerHTML = `${sheet.querySelector('.frame') ? '<div class="frame"></div>' : ''}
-      <div class="op-sec">${esc(flow.dataset.cont || '')}</div><div class="flow" data-cont="${esc(flow.dataset.cont || '')}"></div>`;
+      <div class="op-sec">${esc(flow.dataset.cont || '')}</div><div class="${flow.className}" data-cont="${esc(flow.dataset.cont || '')}"></div>`;
     sheet.after(next);
     const nflow = next.querySelector('.flow');
     while(sheet.scrollHeight > sheet.clientHeight + 2 && flow.children.length > 1) nflow.prepend(flow.lastElementChild);
@@ -519,6 +558,8 @@ function sampleDoc(type, co){
       + '2. 팽창탱크는 내부에 공기와 물을 분리하는 고무막(다이어프램)이 있어, 압력을 저장·조절함으로써\n    펌프의 빈번한 기동을 방지하고 안정적인 급수를 유지하는 역할을 합니다.\n\n'
       + '3. 현재 물이 에어 구멍으로 배출되는 것은 **내부 고무막이 파손된 상태**임을 의미합니다.\n\n'
       + '4. 위 상태가 지속될 경우,\n    • 펌프 수명 단축\n    • 불필요한 전력 소모\n    • 급수 압력 불안정\n    등의 문제가 발생하므로, **팽창탱크를 교체하는 것이 불가피**합니다.'},
+    warranty: {client, vat_mode:'excluded', contract_date:today, end_date:today, bond_rate:10, bond_amount:warrantyBond(653000, 'excluded', 10),
+      warranty_months:6, warranty_start:today, warranty_end:warrantyEnd(today, 6), in_lieu:true, form_title:WARRANTY_TITLE, body:WARRANTY_BODY},
   }[type];
   return {doc_type:type, doc_date:today, client_name:'○○아파트 입주자대표회의', title: type === 'opinion' ? '부스타 펌프 팽창탱크 소견' : '급수펌프 교체 공사',
           supply_amount:653000, tax_amount:65300, data, company:co};
@@ -556,7 +597,7 @@ function previewType(t){
 // 배치(표형 · 레터형 · 카드형 · 사이드바형)에 맞는 그리기 함수 — 나머지 배치는 print-layouts.js
 function renderDoc(doc, co){
   const layout = co.layout || 'table';
-  const table = {quote:renderQuote, statement:renderStatement, contract:renderContract, completion:renderCompletion, opinion:renderOpinion};
+  const table = {quote:renderQuote, statement:renderStatement, contract:renderContract, completion:renderCompletion, opinion:renderOpinion, warranty:renderWarranty};
   const fn = layout === 'table' ? table[doc.doc_type] : (LAYOUTS[layout] || {})[doc.doc_type];
   return (fn || table[doc.doc_type])(doc, co);
 }
@@ -576,7 +617,7 @@ async function init(){
     applyTheme(el, co);
     await document.fonts.ready;
     paginateFlow(el);
-    const name = `${TYPE_NAME[doc.doc_type]}_${doc.client_name||doc.site_name||''}_${(doc.doc_date||'').replace(/-/g,'')}`;
+    const name = `${docTypeName(doc)}_${doc.client_name||doc.site_name||''}_${(doc.doc_date||'').replace(/-/g,'')}`;
     document.title = name;  // PDF 저장 시 파일명
     document.getElementById('docName').textContent = name;
     fitWidth();

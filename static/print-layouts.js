@@ -303,9 +303,47 @@ function sideOpinion(doc, co){
   </div>` + opinionPhotos(doc.data);
 }
 
+// ── 하자보증 이행각서 (레터 · 카드 · 사이드바) ─────────────────────────────
+function warrantyInfo(doc, first=0){
+  return `<table class="wc2-info wr2-info">${warrantyRows(doc).slice(first).map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+}
+
+function letterWarranty(doc, co){
+  return `<div class="sheet ly-letter">
+    ${letterHead(co, `<span class="wr2-title">${esc(docTypeName(doc))}</span>`, doc)}
+    ${warrantyInfo(doc)}
+    ${warrantyFlow(doc, warrantyEndHtml(doc, co))}
+  </div>`;
+}
+
+function cardWarranty(doc, co){
+  return `<div class="sheet ly-card">
+    ${cardTop(co, {plain: esc(docTypeName(doc)), en: 'WARRANTY'}, doc)}
+    <div class="cd-cards two">
+      <div class="cd-card"><div class="cd-k">제출처</div><div class="cd-v">${esc(doc.client_name)} 귀하</div></div>
+      <div class="cd-card acc"><div class="cd-k">공사명</div><div class="cd-v">${esc(doc.title) || '-'}</div></div>
+    </div>
+    ${warrantyInfo(doc, doc.title ? 1 : 0)}
+    ${warrantyFlow(doc, warrantyEndHtml(doc, co, false))}
+  </div>`;
+}
+
+function sideWarranty(doc, co){
+  return `<div class="sheet ly-side">
+    ${sideBar(co, doc)}
+    <main class="sd-main">
+      <div class="sd-title wr2-title">${esc(docTypeName(doc))}</div>
+      <div class="sd-meta">WARRANTY${doc.doc_no ? ' · ' + esc(doc.doc_no) : ''} · ${lyDate(doc.doc_date)}</div>
+      <div class="sd-to"><div class="sd-to-name">${esc(doc.client_name)} <small>귀하</small></div></div>
+      ${warrantyInfo(doc)}
+      ${warrantyFlow(doc, '')}
+    </main>
+  </div>`;
+}
+
 LAYOUTS.letter = {quote: (d, c) => letterTrade(d, c, 'quote'), statement: (d, c) => letterTrade(d, c, 'statement'),
-                  contract: prettyContract, completion: letterCompletion, opinion: letterOpinion};
+                  contract: prettyContract, completion: letterCompletion, opinion: letterOpinion, warranty: letterWarranty};
 LAYOUTS.card = {quote: (d, c) => cardTrade(d, c, 'quote'), statement: (d, c) => cardTrade(d, c, 'statement'),
-                contract: prettyContract, completion: cardCompletion, opinion: cardOpinion};
+                contract: prettyContract, completion: cardCompletion, opinion: cardOpinion, warranty: cardWarranty};
 LAYOUTS.sidebar = {quote: (d, c) => sideTrade(d, c, 'quote'), statement: (d, c) => sideTrade(d, c, 'statement'),
-                   contract: prettyContract, completion: sideCompletion, opinion: sideOpinion};
+                   contract: prettyContract, completion: sideCompletion, opinion: sideOpinion, warranty: sideWarranty};
